@@ -326,14 +326,16 @@ class WeightedLine {
     let cover = 0;
     for (let c = 0; c < n; c++) {
       cover += diff[c];
-      pFill[c] = cover / Z;
+      // Marginals are probabilities; clamp away floating-point drift so a
+      // slightly negative value cannot poison the next message.
+      pFill[c] = Math.min(1, Math.max(0, cover / Z));
       let pe = 0;
       for (let j = 0; j <= k; j++) {
         const f = A[j * w + c] + B[j * w + c];
         const e = C[j * w + c + 1] + D[j * w + c + 1];
         pe += f * e;
       }
-      pEmpty[c] = (effE[c] * pe) / Z;
+      pEmpty[c] = Math.min(1, Math.max(0, (effE[c] * pe) / Z));
     }
     return true;
   }
@@ -369,11 +371,24 @@ function beliefPropagation(puzzle, grid, iterations, work) {
       if (!wl.marginals(line.subarray(0, W), puzzle.rowClues[r], wF, wE)) return null;
       for (let c = 0; c < W; c++) {
         const gi = r * W + c;
+        // Outgoing message: divide out the incoming weight, normalize,
+        // and clamp into (0,1) so numerical drift cannot push a message
+        // negative or above 1 (an invalid weight makes the next line's
+        // weighted DP report no consistent placement).
         let nf = wl.pFill[c] / Math.max(wF[c], 1e-12);
         let ne = wl.pEmpty[c] / Math.max(wE[c], 1e-12);
+        if (!(nf > 0)) nf = 0;
+        if (!(ne > 0)) ne = 0;
         const s = nf + ne;
-        nf /= s;
-        ne /= s;
+        if (s > 0) {
+          nf /= s;
+          ne /= s;
+        } else {
+          nf = 0.5;
+          ne = 0.5;
+        }
+        nf = Math.min(1 - 1e-9, Math.max(1e-9, nf));
+        ne = Math.min(1 - 1e-9, Math.max(1e-9, ne));
         msgR[2 * gi] = (1 - BP_DAMPING) * msgR[2 * gi] + BP_DAMPING * nf;
         msgR[2 * gi + 1] = (1 - BP_DAMPING) * msgR[2 * gi + 1] + BP_DAMPING * ne;
       }
@@ -391,9 +406,18 @@ function beliefPropagation(puzzle, grid, iterations, work) {
         const gi = r * W + c;
         let nf = wl.pFill[r] / Math.max(wF[r], 1e-12);
         let ne = wl.pEmpty[r] / Math.max(wE[r], 1e-12);
+        if (!(nf > 0)) nf = 0;
+        if (!(ne > 0)) ne = 0;
         const s = nf + ne;
-        nf /= s;
-        ne /= s;
+        if (s > 0) {
+          nf /= s;
+          ne /= s;
+        } else {
+          nf = 0.5;
+          ne = 0.5;
+        }
+        nf = Math.min(1 - 1e-9, Math.max(1e-9, nf));
+        ne = Math.min(1 - 1e-9, Math.max(1e-9, ne));
         msgC[2 * gi] = (1 - BP_DAMPING) * msgC[2 * gi] + BP_DAMPING * nf;
         msgC[2 * gi + 1] = (1 - BP_DAMPING) * msgC[2 * gi + 1] + BP_DAMPING * ne;
       }
